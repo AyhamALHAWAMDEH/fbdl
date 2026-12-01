@@ -10,7 +10,7 @@ from flask import after_this_request
 
 app = Flask(__name__)
 
-ALLOWED_HOSTS = ("facebook.com", "fb.watch", "fb.com")
+ALLOWED_HOSTS = ("facebook.com", "fb.watch", "fb.com", "instagram.com", "youtube.com", "youtu.be")
 MAX_SECONDS = int(os.environ.get("MAX_SECONDS", 3600))  # أقصى مدة للفيديو
 
 
@@ -33,12 +33,12 @@ def base_opts(tmpdir=None):
         "socket_timeout": 20,
     }
     # ملف كوكيز اختياري للفيديوهات الخاصة بالأصدقاء/المجموعات
-    cookies = os.environ.get("COOKIES_FILE")
+    cookies = os.environ.get("COOKIES_FILE") or "/etc/secrets/cookies.txt"
     if cookies and os.path.exists(cookies):
         opts["cookiefile"] = cookies
     if tmpdir:
         opts["outtmpl"] = os.path.join(tmpdir, "video.%(ext)s")
-        opts["format"] = "best[ext=mp4]/bestvideo[ext=mp4]+bestaudio[ext=m4a]/best"
+        opts["format"] = "best[ext=mp4][height<=720]/bestvideo[ext=mp4][height<=720]+bestaudio[ext=m4a]/best[height<=720]/best"
         opts["merge_output_format"] = "mp4"
     return opts
 
@@ -56,7 +56,7 @@ def index():
 def info():
     url = (request.get_json(silent=True) or {}).get("url", "")
     if not valid_url(url):
-        return jsonify(error="الرابط ليس رابط فيسبوك صالحاً"), 400
+        return jsonify(error="الرابط غير مدعوم (فيسبوك أو إنستغرام أو يوتيوب فقط)"), 400
     try:
         with yt_dlp.YoutubeDL(base_opts()) as ydl:
             d = ydl.extract_info(url, download=False)
@@ -65,7 +65,7 @@ def info():
     if d.get("duration") and d["duration"] > MAX_SECONDS:
         return jsonify(error="الفيديو أطول من الحد المسموح"), 413
     return jsonify(
-        title=d.get("title") or "فيديو فيسبوك",
+        title=d.get("title") or "فيديو",
         thumbnail=d.get("thumbnail"),
         duration=d.get("duration"),
         uploader=d.get("uploader"),
@@ -76,7 +76,7 @@ def info():
 def download():
     url = request.args.get("url", "")
     if not valid_url(url):
-        return jsonify(error="الرابط ليس رابط فيسبوك صالحاً"), 400
+        return jsonify(error="الرابط غير مدعوم (فيسبوك أو إنستغرام أو يوتيوب فقط)"), 400
     tmpdir = tempfile.mkdtemp(prefix="fbdl_")
 
     @after_this_request
@@ -96,14 +96,14 @@ def download():
         shutil.rmtree(tmpdir, ignore_errors=True)
         return jsonify(error="تعذّر إنشاء الملف"), 500
     path = os.path.join(tmpdir, files[0])
-    return send_file(path, as_attachment=True, download_name="facebook_video.mp4",
+    return send_file(path, as_attachment=True, download_name="video.mp4",
                      mimetype="video/mp4")
 
 
 def friendly_error(e: Exception) -> str:
     msg = str(e).lower()
     if "login" in msg or "private" in msg or "cookies" in msg:
-        return "الفيديو خاص أو يتطلب تسجيل الدخول"
+        return "الفيديو خاص أو يتطلب تسجيل الدخول (أو الموقع يطلب التحقق)"
     if "unsupported url" in msg or "no video" in msg:
         return "لا يوجد فيديو في هذا الرابط"
     if "unavailable" in msg or "removed" in msg:
