@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1877f2">
+<title>تحميل فيديوهات فيسبوك</title>
+<style>
+  :root { --blue:#1877f2; --bg:#f0f2f5; --card:#fff; --text:#1c1e21; --muted:#65676b; --err:#d93025; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#18191a; --card:#242526; --text:#e4e6eb; --muted:#b0b3b8; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;
+         background:var(--bg); color:var(--text); min-height:100vh;
+         padding:max(16px,env(safe-area-inset-top)) 16px 24px; }
+  main { max-width:520px; margin:0 auto; }
+  h1 { font-size:22px; text-align:center; margin:12px 0 4px; }
+  p.sub { text-align:center; color:var(--muted); margin:0 0 20px; font-size:14px; }
+  .card { background:var(--card); border-radius:16px; padding:16px;
+          box-shadow:0 1px 4px rgba(0,0,0,.12); }
+  .row { display:flex; gap:8px; }
+  input { flex:1; min-width:0; padding:14px; border-radius:12px; font-size:16px;
+          border:1px solid #ccd0d5; background:transparent; color:var(--text); direction:ltr; text-align:left; }
+  button { font:inherit; border:0; border-radius:12px; cursor:pointer; }
+  .paste { padding:0 14px; background:var(--bg); color:var(--text); font-weight:600; }
+  .go { width:100%; margin-top:12px; padding:15px; background:var(--blue); color:#fff;
+        font-size:17px; font-weight:700; }
+  .go:disabled { opacity:.55; }
+  .preview { display:none; margin-top:16px; gap:12px; align-items:center; }
+  .preview.show { display:flex; }
+  .preview img { width:110px; height:70px; object-fit:cover; border-radius:10px; background:#999; }
+  .preview b { display:block; font-size:15px; line-height:1.4; overflow:hidden;
+               display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
+  .preview small { color:var(--muted); }
+  #status { margin-top:14px; text-align:center; font-size:15px; min-height:22px; }
+  #status.err { color:var(--err); }
+  .spin { display:inline-block; width:16px; height:16px; border:3px solid var(--muted);
+          border-top-color:var(--blue); border-radius:50%; animation:s 1s linear infinite;
+          vertical-align:middle; margin-inline-end:8px; }
+  @keyframes s { to { transform:rotate(360deg); } }
+  .save { display:none; margin-top:12px; width:100%; padding:15px; background:#31a24c;
+          color:#fff; font-size:17px; font-weight:700; }
+  .note { margin-top:18px; font-size:12.5px; color:var(--muted); text-align:center; line-height:1.7; }
+</style>
+</head>
+<body>
+<main>
+  <h1>تحميل فيديوهات فيسبوك</h1>
+  <p class="sub">الصق الرابط واضغط تحميل</p>
+
+  <div class="card">
+    <div class="row">
+      <input id="url" type="url" inputmode="url" placeholder="https://www.facebook.com/..." autocomplete="off">
+      <button class="paste" id="paste">لصق</button>
+    </div>
+    <button class="go" id="go">تحميل الفيديو</button>
+
+    <div class="preview" id="preview">
+      <img id="thumb" alt="">
+      <div><b id="title"></b><small id="meta"></small></div>
+    </div>
+
+    <div id="status"></div>
+    <button class="save" id="save">💾 حفظ في الاستديو</button>
+  </div>
+
+  <p class="note">
+    للاستخدام الشخصي فقط. حمّل المحتوى الذي تملكه أو لديك إذن باستخدامه،
+    والتزم بحقوق أصحاب الفيديوهات.
+  </p>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const urlEl = $("url"), goBtn = $("go"), statusEl = $("status"),
+      saveBtn = $("save"), preview = $("preview");
+let currentFile = null;
+
+function setStatus(msg, kind, spin) {
+  statusEl.className = kind || "";
+  statusEl.innerHTML = (spin ? '<span class="spin"></span>' : "") + msg;
+}
+
+$("paste").onclick = async () => {
+  try {
+    urlEl.value = (await navigator.clipboard.readText()).trim();
+    if (urlEl.value) goBtn.click();
+  } catch { setStatus("اضغط مطولاً داخل الحقل ثم اختر «لصق»", "err"); }
+};
+
+// فتح الصفحة من زر «مشاركة» في فيسبوك أو بعد لصق رابط في العنوان
+const q = new URLSearchParams(location.search);
+const shared = q.get("url") || q.get("text");
+if (shared) { const m = shared.match(/https?:\/\/\S+/); if (m) urlEl.value = m[0]; }
+
+function fmt(sec) {
+  if (!sec) return "";
+  const m = Math.floor(sec / 60), s = Math.round(sec % 60);
+  return m + ":" + String(s).padStart(2, "0");
+}
+
+async function deliver(file) {
+  // iOS/Android الحديث: نافذة المشاركة تتضمن «حفظ الفيديو» (الصور/المعرض)
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file] }); return "shared"; }
+    catch (e) { if (e.name === "AbortError") return "cancelled"; }
+  }
+  // بديل: تنزيل عادي (على أندرويد يظهر الفيديو في المعرض)
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(file);
+  a.download = file.name;
+  document.body.appendChild(a); a.click(); a.remove();
+  return "downloaded";
+}
+
+goBtn.onclick = async () => {
+  const url = urlEl.value.trim();
+  if (!url) return setStatus("الصق رابط الفيديو أولاً", "err");
+  goBtn.disabled = true; saveBtn.style.display = "none"; preview.classList.remove("show");
+  currentFile = null;
+  try {
+    setStatus("جارٍ جلب معلومات الفيديو…", "", true);
+    let r = await fetch("/api/info", { method: "POST",
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url }) });
+    let info = await r.json();
+    if (!r.ok) throw new Error(info.error);
+    $("title").textContent = info.title;
+    $("meta").textContent = [info.uploader, fmt(info.duration)].filter(Boolean).join(" • ");
+    if (info.thumbnail) $("thumb").src = info.thumbnail;
+    preview.classList.add("show");
+
+    setStatus("جارٍ التحميل… قد يستغرق دقيقة", "", true);
+    r = await fetch("/api/download?url=" + encodeURIComponent(url));
+    if (!r.ok) throw new Error((await r.json()).error);
+    const blob = await r.blob();
+    currentFile = new File([blob], "facebook_video.mp4", { type: "video/mp4" });
+
+    const res = await deliver(currentFile);
+    if (res === "shared") setStatus("✅ تم! اختر «حفظ الفيديو» ليظهر في الاستديو");
+    else if (res === "downloaded") setStatus("✅ تم التنزيل. ابحث عنه في الاستديو أو التنزيلات");
+    else { setStatus("اضغط الزر الأخضر لحفظه"); }
+    saveBtn.style.display = "block";
+  } catch (e) {
+    setStatus(e.message || "حدث خطأ غير متوقع", "err");
+  } finally { goBtn.disabled = false; }
+};
+
+// زر يدوي: بعض المتصفحات تشترط ضغطة مباشرة من المستخدم لفتح نافذة المشاركة
+saveBtn.onclick = () => currentFile && deliver(currentFile);
+</script>
+</body>
+</html>
