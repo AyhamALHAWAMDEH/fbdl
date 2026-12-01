@@ -5,10 +5,10 @@ import tempfile
 from urllib.parse import urlparse
 
 import yt_dlp
-from flask import Flask, jsonify, request, send_file, send_from_directory
+from flask import Flask, jsonify, request, send_file
 from flask import after_this_request
 
-app = Flask(__name__, static_folder="static")
+app = Flask(__name__)
 
 ALLOWED_HOSTS = ("facebook.com", "fb.watch", "fb.com")
 MAX_SECONDS = int(os.environ.get("MAX_SECONDS", 3600))  # أقصى مدة للفيديو
@@ -45,7 +45,11 @@ def base_opts(tmpdir=None):
 
 @app.get("/")
 def index():
-    return send_from_directory("static", "index.html")
+    here = os.path.dirname(os.path.abspath(__file__))
+    for p in (os.path.join(here, "index.html"), os.path.join(here, "static", "index.html")):
+        if os.path.exists(p):
+            return send_file(p)
+    return "index.html غير موجود", 404
 
 
 @app.post("/api/info")
